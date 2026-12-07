@@ -10,6 +10,10 @@ log = logging.getLogger(__name__)
 RETRY_DELAYS = (0.5, 1.0, 2.0)
 
 
+class SessionEnded(Exception):
+    """메인 서버가 이미 종료된 세션이라고 답함 (409). WebSocket을 4009로 닫는다."""
+
+
 class MainServerClient:
 
     def __init__(self, base_url: str, api_key: str, http: httpx.AsyncClient | None = None):
@@ -40,13 +44,18 @@ class MainServerClient:
         return False
 
     async def get_calibration(self, session_id: int) -> Calibration | None:
-        """GET /internal/study-sessions/{id}/calibration. 없거나 실패하면 None (캘리브레이션 진행)."""
+        """GET /internal/study-sessions/{id}/calibration.
+
+        없거나 실패하면 None (캘리브레이션 진행). 종료된 세션이면 SessionEnded.
+        """
         url = f"/internal/study-sessions/{session_id}/calibration"
         try:
             res = await self._http.get(url, headers=self._headers)
         except httpx.HTTPError as e:
             log.warning("기준값 조회 실패 session=%s: %s", session_id, e)
             return None
+        if res.status_code == 409:
+            raise SessionEnded()
         if res.status_code != 200:
             return None
         try:
@@ -59,7 +68,7 @@ class MainServerClient:
             return None
 
     async def save_calibration(self, session_id: int, calibration: Calibration, sample_count: int) -> bool:
-        """POST /internal/study-sessions/{id}/calibration."""
+        """PUT /internal/study-sessions/{id}/calibration (다시 하면 덮어쓰기). 종료된 세션이면 SessionEnded."""
         url = f"/internal/study-sessions/{session_id}/calibration"
         body = {
             "screenView": calibration.screen.to_dict(),
@@ -67,10 +76,12 @@ class MainServerClient:
             "sampleCount": sample_count,
         }
         try:
-            res = await self._http.post(url, json=body, headers=self._headers)
+            res = await self._http.put(url, json=body, headers=self._headers)
         except httpx.HTTPError as e:
             log.warning("기준값 저장 실패 session=%s: %s", session_id, e)
             return False
+        if res.status_code == 409:
+            raise SessionEnded()
         if res.status_code >= 300:
             log.warning("기준값 저장 거절 session=%s status=%s", session_id, res.status_code)
             return False
