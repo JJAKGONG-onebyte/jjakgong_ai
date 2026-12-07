@@ -8,6 +8,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from app.config import Settings
 from app.main import create_app
+from app.main_server import SessionEnded
 from tests.helpers import CAL, T0, face, frames, no_face
 
 SECRET = "test-secret-test-secret-test-secret-1234"
@@ -17,8 +18,9 @@ S = timedelta(seconds=1)
 class FakeMain:
     """메인 서버 대역."""
 
-    def __init__(self, calibration=None):
+    def __init__(self, calibration=None, ended=False):
         self.calibration = calibration
+        self.ended = ended
         self.events = []
         self.saved = []
 
@@ -27,6 +29,8 @@ class FakeMain:
         return True
 
     async def get_calibration(self, session_id):
+        if self.ended:
+            raise SessionEnded()
         return self.calibration
 
     async def save_calibration(self, session_id, calibration, sample_count):
@@ -223,3 +227,11 @@ def test_특징값_로그가_파일로_남는다(client_factory, tmp_path):
     assert len(files) == 1
     lines = files[0].read_text(encoding="utf-8").strip().splitlines()
     assert sum('"kind": "frame"' in line for line in lines) == 10
+
+
+def test_이미_종료된_세션이면_4009로_끊는다(client_factory):
+    with client_factory(FakeMain(CAL, ended=True)) as client:
+        with client.websocket_connect(f"/ws/focus?token={token()}") as ws:
+            with pytest.raises(WebSocketDisconnect) as e:
+                ws.receive_json()
+            assert e.value.code == 4009

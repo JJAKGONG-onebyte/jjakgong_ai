@@ -41,7 +41,7 @@ uvicorn app.main:app --reload --port 8000
 ## 테스트
 
 ```bash
-pytest                                   # 41개: 판정(담당별), WebSocket 흐름, 메인 서버 호출
+pytest                                   # 48개: 판정(담당별), WebSocket 흐름, 메인 서버 호출
 python -m tools.simulator --scenario drowsy --session-id 1
 python -m tools.simulator --scenario away --false-positive
 ```
@@ -99,15 +99,16 @@ Spring과 붙여 볼 때는 트래킹 ON으로 학습을 시작하고 1~2분 지
 | 알고리즘 / 키 | HS256 / `FOCUS_STREAM_SECRET`                                            |
 | 클레임        | `type: "FOCUS_STREAM"`, `sessionId`, `userId`, `focusSensitivity`, `exp` |
 | 접속          | `ws://{AI 서버}/ws/focus?token=...`                                      |
-| 오류          | 토큰 없음·만료·서명 오류·type 불일치 → 종료 코드 4001                    |
+| 오류          | 토큰 없음·만료·서명 오류·type 불일치 → 4001 / 이미 종료된 세션 → 4009   |
+| 발급          | 메인 서버 `FocusStreamTokenIssuer` (학습 시작·진행 중 세션 조회·트래킹 ON 응답) |
 
 **AI 서버가 부르는 내부 API** (헤더 `X-Internal-Api-Key`)
 
 | API                                               | 용도                                   | 상태                               |
 | ------------------------------------------------- | -------------------------------------- | ---------------------------------- |
 | `POST /internal/study-sessions/{id}/focus-events` | 이벤트 기록                            | 메인 서버 구현 완료                |
-| `GET /internal/study-sessions/{id}/calibration`   | 기준값 조회 (없으면 캘리브레이션 요청) | 미구현 → 실패 시 캘리브레이션 진행 |
-| `POST /internal/study-sessions/{id}/calibration`  | 기준값 저장                            | 미구현 → 실패해도 감지는 계속      |
+| `GET /internal/study-sessions/{id}/calibration`   | 기준값 조회 (404면 캘리브레이션 요청, 409면 4009로 종료) | 메인 서버 구현 |
+| `PUT /internal/study-sessions/{id}/calibration`   | 기준값 저장 (다시 하면 덮어쓰기). 실패해도 감지는 계속 | 메인 서버 구현 |
 
 ## 구조
 

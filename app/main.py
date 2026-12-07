@@ -9,13 +9,14 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from app.auth import InvalidToken, verify_token
 from app.config import Settings
-from app.main_server import MainServerClient
+from app.main_server import MainServerClient, SessionEnded
 from app.session import FocusSession
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("jjakgong.ai")
 
 CLOSE_INVALID_TOKEN = 4001
+CLOSE_SESSION_ENDED = 4009
 
 
 def create_app(settings: Settings | None = None, main_client: MainServerClient | None = None) -> FastAPI:
@@ -51,6 +52,9 @@ def create_app(settings: Settings | None = None, main_client: MainServerClient |
             await session.start()
             while not session.closed:
                 await session.handle(await ws.receive_text())
+        except SessionEnded:
+            log.info("이미 종료된 세션이라 연결 종료 session=%s", claims.session_id)
+            await ws.close(code=CLOSE_SESSION_ENDED)
         except WebSocketDisconnect:
             pass
         finally:
