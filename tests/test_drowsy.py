@@ -80,3 +80,101 @@ def test_강도가_HIGH면_더_빨리_LOW면_더_늦게_반응한다():
 def test_깜빡임은_졸음이_아니다():
     d = Detector(CAL, "HIGH")
     assert started(run(d, frames(T0, 120, lambda i: face(eye=0.05 if i % 15 == 0 else 0.30)))) == []
+
+
+# ===== v0.2: 긴 눈 감김 · 하품 · 고개 끄덕임 =====
+
+def with_(f, **values):
+    return dict(f, **values)
+
+
+def long_blinks(i):
+    """5초(25프레임)마다 0.8초(4프레임) 눈 감김."""
+    return face(eye=0.05) if i % 25 < 4 else face()
+
+
+def feats(items, sensitivity="NORMAL"):
+    return DrowsyJudge().features(ctx_with(items, sensitivity))
+
+
+def test_보통_깜빡임은_긴_감김이_아니다():
+    f = feats(frames(T0, 31, lambda i: face(eye=0.05) if i % 15 == 0 else face()))
+    assert f.long_closures == 0
+
+
+def test_0_6초_이상_감으면_긴_감김으로_센다():
+    f = feats(frames(T0, 31, long_blinks))
+    assert f.long_closures == 6
+
+
+def test_긴_감김이_반복되면_졸음으로_반응한다():
+    d = Detector(CAL, "NORMAL")
+    run(d, frames(T0, 10, lambda i: face()))
+    sig = run(d, frames(T0 + 10 * S, 80, long_blinks))
+    assert [x.event_type for x in started(sig)] == [DROWSY]
+
+
+def test_입을_2초_이상_크게_벌리면_하품():
+    yawn = frames(T0, 31, lambda i: with_(face(), mouthOpenness=0.5) if 50 <= i < 65 else face())
+    assert feats(yawn).yawns == 1
+
+
+def test_말하기처럼_짧게_벌리는_건_하품이_아니다():
+    talking = frames(T0, 31, lambda i: with_(face(), mouthOpenness=0.4) if i % 5 < 2 else face())
+    assert feats(talking).yawns == 0
+
+
+def test_하품_한_번만으로는_졸음이_아니다():
+    d = Detector(CAL, "HIGH")
+    sig = run(d, frames(T0, 90, lambda i: with_(face(), mouthOpenness=0.5) if 100 <= i < 115 else face()))
+    assert started(sig) == []
+
+
+def nod(i):
+    """10초(50프레임)마다: 0.6초 동안 고개가 15도 떨어지며 눈이 감기고 1초 뒤 다시 올라옴."""
+    phase = i % 50
+    if 20 <= phase < 23:
+        return face(pitch=-6.2 - 5 * (phase - 19), eye=0.05)
+    if 23 <= phase < 28:
+        return face(pitch=-21.2, eye=0.05)
+    return face()
+
+
+def test_눈_감으며_고개가_툭_떨어졌다_올라오면_끄덕임():
+    assert feats(frames(T0, 31, nod)).nods == 3
+
+
+def writing(i):
+    """15초마다: 0.8초 만에 노트 자세로 숙여 4초 필기 후 화면으로 복귀 (눈은 뜬 상태)."""
+    phase = i % 75
+    if 30 <= phase < 34:
+        return face(pitch=-6.2 - 5.3 * (phase - 29), eye=0.22)
+    if 34 <= phase < 54:
+        return face(yaw=0.5, pitch=-27.5, eye=0.21)
+    return face()
+
+
+def test_필기하려고_숙이는_건_끄덕임이_아니다():
+    assert feats(frames(T0, 31, writing)).nods == 0
+
+
+def test_화면과_노트를_오가며_필기해도_졸음으로_반응하지_않는다():
+    d = Detector(CAL, "HIGH")
+    assert started(run(d, frames(T0, 180, writing))) == []
+
+
+def test_신호가_겹치면_점수가_올라간다():
+    # 눈을 반쯤 자주 감는 상태(PERCLOS 약 0.5)만으로는 NORMAL 기준 0.8 미만
+    half = lambda i: face(eye=0.05) if i % 2 else face()
+    judge = DrowsyJudge()
+    only_eyes = judge.score(ctx_with(frames(T0, 31, half)))
+    assert only_eyes < 0.8
+    # 같은 상태에서 하품 2번이 더해지면 기준을 넘음
+    both = frames(T0, 31, lambda i: with_(half(i), mouthOpenness=0.5) if (20 <= i < 32 or 90 <= i < 102) else half(i))
+    assert judge.score(ctx_with(both)) >= 0.8
+
+
+def test_특징값은_모델_입력으로_쓸_수_있게_dict로_꺼낸다():
+    f = feats(frames(T0, 31, long_blinks))
+    assert set(f.to_dict()) == {"perclos", "long_closures", "yawns", "nods"}
+    assert DrowsyJudge.MODEL_VERSION == "drowsy-rule-v0.2"
