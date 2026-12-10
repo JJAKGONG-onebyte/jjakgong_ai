@@ -19,6 +19,8 @@ from app.timeutil import now_kst, parse_client_time, to_iso
 
 log = logging.getLogger(__name__)
 PHASES = ("SCREEN", "MATERIAL")
+# 데이터 수집 도구가 보내는 라벨 표시 (수집 계획 문서 참고, 형식은 성유민과 확정 예정)
+COLLECT_MARKERS = ("segment_start", "segment_end", "self_report", "quick_label")
 FOCUSED = "FOCUSED"
 
 
@@ -47,6 +49,7 @@ class FocusSession:
         self.calibration = await self.main.get_calibration(self.claims.session_id)
         if self.calibration:
             self.detector = Detector(self.calibration, self.claims.focus_sensitivity)
+            self.logger.calibration(self._last_at, self.calibration)
             await self.send("calibration.ready")
         else:
             await self.send("calibration.required")
@@ -70,6 +73,7 @@ class FocusSession:
             "detection.resume": self._on_resume,
             "session.end": self._on_session_end,
             "tracking.stop": self._on_session_end,
+            "collect.marker": self._on_collect_marker,
         }.get(msg_type)
         if handler is None:
             await self.send("error", {"code": "UNKNOWN_TYPE", "message": f"알 수 없는 type: {msg_type}"})
@@ -114,8 +118,29 @@ class FocusSession:
             self.calibration = Calibration(self.calibration.screen, view)
         self._sample_count += len(samples)
         self.detector = Detector(self.calibration, self.claims.focus_sensitivity)
+        self.logger.calibration(self._now(data), self.calibration)
         await self.main.save_calibration(self.claims.session_id, self.calibration, self._sample_count)
         await self.send("calibration.done", {"phase": phase})
+
+    # ===== 데이터 수집 =====
+
+    async def _on_collect_marker(self, data: dict) -> None:
+        """수집 도구의 라벨 표시. 판정에는 쓰지 않고 로그에만 남긴다.
+
+        segment_start / segment_end: 연출 수집 구간 (label 필수)
+        self_report: 졸림 자기평가 (value 1~9)
+        quick_label: "방금 졸았어요" 같은 직접 표시 (label 필수)
+        """
+        kind = data["kind"]
+        if kind not in COLLECT_MARKERS:
+            raise ValueError(f"kind는 {', '.join(COLLECT_MARKERS)} 중 하나입니다.")
+        label, value = data.get("label"), data.get("value")
+        if kind == "self_report":
+            if not isinstance(value, int) or not 1 <= value <= 9:
+                raise ValueError("self_report의 value는 1~9 정수입니다.")
+        elif not label:
+            raise ValueError(f"{kind}에는 label이 필요합니다.")
+        self.logger.marker(kind, self._now(data), label=label, value=value)
 
     # ===== 감지 =====
 

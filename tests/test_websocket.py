@@ -235,3 +235,33 @@ def test_이미_종료된_세션이면_4009로_끊는다(client_factory):
             with pytest.raises(WebSocketDisconnect) as e:
                 ws.receive_json()
             assert e.value.code == 4009
+
+
+def read_log(tmp_path):
+    import json
+    files = list(tmp_path.rglob("session-301-*.jsonl"))
+    assert len(files) == 1
+    return [json.loads(line) for line in files[0].read_text(encoding="utf-8").splitlines()]
+
+
+def test_기준값과_수집_라벨이_로그에_남는다(client_factory, tmp_path):
+    with client_factory(FakeMain(CAL)) as client, client.websocket_connect(f"/ws/focus?token={token()}") as ws:
+        assert ws.receive_json()["type"] == "calibration.ready"
+        at = (T0 + S).isoformat()
+        ws.send_json({"type": "collect.marker", "data": {"kind": "segment_start", "label": "GAZE_OFF", "timestamp": at}})
+        ws.send_json({"type": "collect.marker", "data": {"kind": "self_report", "value": 7, "timestamp": at}})
+        ws.send_json({"type": "collect.marker", "data": {"kind": "self_report", "value": 12}})
+        assert ws.receive_json()["data"]["code"] == "BAD_MESSAGE"
+        ws.send_json({"type": "collect.marker", "data": {"kind": "quick_label"}})
+        assert ws.receive_json()["data"]["code"] == "BAD_MESSAGE"
+        ws.send_json({"type": "session.end"})
+        ws.receive_json()
+
+    rows = read_log(tmp_path)
+    cal = [r for r in rows if r["kind"] == "calibration"]
+    assert len(cal) == 1 and cal[0]["screenView"]["headPitch"] == -6.2
+    markers = [r for r in rows if r["kind"] == "marker" and r["name"] != "end"]
+    assert markers == [
+        {"kind": "marker", "name": "segment_start", "at": "2026-11-24T21:00:01.000", "label": "GAZE_OFF"},
+        {"kind": "marker", "name": "self_report", "at": "2026-11-24T21:00:01.000", "value": 7},
+    ]

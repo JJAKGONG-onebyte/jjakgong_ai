@@ -7,6 +7,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
+from app.detection.calibration import Calibration
 from app.timeutil import to_iso
 
 
@@ -31,8 +32,17 @@ class FeatureLogger:
                      "startedAt": to_iso(started_at), "endedAt": to_iso(ended_at),
                      "falsePositive": false_positive, "correctedLabel": corrected_label})
 
-    def marker(self, name: str, at: datetime) -> None:
-        self._write({"kind": "marker", "name": name, "at": at.isoformat(timespec="milliseconds")})
+    def marker(self, name: str, at: datetime, **extra) -> None:
+        """pause/resume/end 같은 상태 표시, 수집용 라벨 표시(collect.marker)."""
+        row = {"kind": "marker", "name": name, "at": at.isoformat(timespec="milliseconds")}
+        row.update({k: v for k, v in extra.items() if v is not None})
+        self._write(row)
+
+    def calibration(self, at: datetime, calibration: Calibration) -> None:
+        """기준값. 학습 데이터에서 특징(기준 대비 변화량)을 다시 계산할 때 쓴다."""
+        self._write({"kind": "calibration", "at": at.isoformat(timespec="milliseconds"),
+                     "screenView": calibration.screen.to_dict(),
+                     "materialView": calibration.material.to_dict() if calibration.material else None})
 
     def close(self) -> None:
         if self._file:
