@@ -41,7 +41,7 @@ uvicorn app.main:app --reload --port 8000
 ## 테스트
 
 ```bash
-pytest                                   # 48개: 판정(담당별), WebSocket 흐름, 메인 서버 호출
+pytest                                   # 판정(담당별), WebSocket 흐름, 메인 서버 호출, 학습 코드
 python -m tools.simulator --scenario drowsy --session-id 1
 python -m tools.simulator --scenario away --false-positive
 ```
@@ -85,10 +85,37 @@ Spring과 붙여 볼 때는 트래킹 ON으로 학습을 시작하고 1~2분 지
 영상은 없고 수치만 있다. 저장소에 올리지 않는다 (`.gitignore`의 `data/`).
 
 ```jsonl
+{"kind": "calibration", "at": "...", "screenView": {...}, "materialView": {...}}
 {"kind": "frame", "at": "...", "features": {...}, "active": null}
 {"kind": "label", "eventType": "DROWSY", "startedAt": "...", "endedAt": "...", "falsePositive": true, "correctedLabel": "FOCUSED"}
 {"kind": "marker", "name": "pause", "at": "..."}
+{"kind": "marker", "name": "segment_start", "at": "...", "label": "GAZE_OFF"}
+{"kind": "marker", "name": "self_report", "at": "...", "value": 7}
 ```
+
+수집 도구는 `collect.marker` 메시지로 라벨을 표시한다 (판정에는 쓰지 않고 로그에만 남김, 형식은 성유민과 확정 예정).
+
+```json
+{"type": "collect.marker", "data": {"kind": "segment_start", "label": "GAZE_OFF"}}
+{"type": "collect.marker", "data": {"kind": "segment_end", "label": "GAZE_OFF"}}
+{"type": "collect.marker", "data": {"kind": "self_report", "value": 7}}
+{"type": "collect.marker", "data": {"kind": "quick_label", "label": "DROWSY"}}
+```
+
+## 학습·평가 (`training/`)
+
+```bash
+pip install -r requirements-train.txt
+python -m training.build_dataset --logs data/raw --out data/dataset.csv
+python -m training.evaluate --dataset data/dataset.csv --target DROWSY
+python -m training.evaluate --dataset data/dataset.csv --target DROWSY --hold 6   # 30초 지속해야 반응 (NORMAL)
+```
+
+- 데이터셋: 30초 구간을 5초 간격으로 잘라 한 줄씩. 특징은 실서비스 판정 코드(`drowsy.features()` 등)를 그대로 불러 계산한다.
+- 라벨 출처: 연출 수집 구간(scripted) > 직접 표시(quick) > 반응 버튼(feedback) > 졸림 자기평가(report, 약한 라벨). 버튼 없이 풀린 반응은 정답으로 쓰지 않는다.
+- 평가: 한 명씩 빼고 학습해 그 사람으로 평가(사람 단위). 규칙 점수와 모델(scikit-learn)을 같은 지표로 비교한다.
+- 지표: 정밀도, 재현율, **시간당 오탐**(가장 중요), 상황 검출률, 반응까지 걸린 시간.
+- 특징 추가: `training/features.py`의 `EXTRACTORS`에 함수를 하나 더한다 (예: 자리·시선 이탈 특징).
 
 ## 메인 서버와의 계약
 
@@ -127,5 +154,6 @@ app/
     thresholds.py        공통 기준값 (단속 강도 등)                            공통
     calibration.py       기준값 계산                                           성유민
 tools/simulator.py       브라우저 없이 시험하는 가짜 클라이언트                송유진
-tests/                   test_away_gaze(성유민) / test_drowsy(송유진) / 나머지 공통
+training/                로그 → 학습 데이터, 규칙·모델 평가                    송유진
+tests/                   test_away_gaze(성유민) / test_drowsy·test_training(송유진) / 나머지 공통
 ```

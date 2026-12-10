@@ -10,7 +10,7 @@ AI 서버는 두 사람이 같이 만든다. **각자 자기 파일만 고치고
 | 성유민 | `app/detection/calibration.py` | 캘리브레이션 기준값 계산 (`View` 형식을 바꿀 때는 합의) |
 | 송유진 | `app/detection/drowsy.py`, `tests/test_drowsy.py` | 졸음 판정 (모델 B) |
 | 송유진 | `app/main.py`, `app/session.py`, `app/auth.py`, `app/main_server.py`, `app/feature_log.py`, `tools/` | WebSocket, 토큰, 메시지 처리, 이벤트 기록, 데이터 로그 |
-| 송유진 | 학습 코드 공통부 (추가 예정) | JSONL 로그 → 학습용 데이터 변환, 평가 지표. 모델 학습은 각자 |
+| 송유진 | `training/`, `tests/test_training.py`, `requirements-train.txt` | JSONL 로그 → 학습용 데이터 변환, 평가 지표. 모델 학습은 각자 (특징 추가는 `training/features.py`의 `EXTRACTORS`) |
 | 송유진 | 배포 파일 (추가 예정) | Dockerfile, 환경변수. 서버 위치는 메인 서버 배포 담당과 협의 |
 | **공통 (합의)** | `app/detection/base.py`, `detector.py`, `thresholds.py`, `tests/helpers.py`, `tests/test_detector.py` | 판정기 사이 형식, 지속 시간·우선순위·쿨다운, 공통 기준값 |
 
