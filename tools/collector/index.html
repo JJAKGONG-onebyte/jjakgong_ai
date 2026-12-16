@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>짝공 데이터 수집</title>
+<style>
+  body{font:16px/1.6 system-ui,sans-serif;max-width:640px;margin:24px auto;padding:0 16px}
+  fieldset{border:1px solid #ccc;border-radius:8px;margin:12px 0}
+  label{display:inline-block;margin:4px 12px 4px 0}
+  button{font-size:16px;padding:8px 14px;margin:4px 4px 4px 0;cursor:pointer}
+  #video{width:240px;transform:scaleX(-1);border-radius:8px;background:#000}
+  #step{font-size:28px;font-weight:700}
+  pre{background:#f4f4f4;padding:8px;font-size:12px;overflow:auto}
+  [hidden]{display:none!important}
+</style>
+<h1>짝공 데이터 수집</h1>
+
+<section id="setup">
+  <fieldset><legend>동의</legend>
+    <ul>
+      <li>저장: 얼굴 특징 <b>수치와 라벨만</b>. 영상·사진은 저장하지 않습니다.</li>
+      <li>용도: 짝공 판정 기준 조정과 모델 학습</li>
+      <li>보관: 접근이 제한된 팀 드라이브. 프로젝트 종료 후 삭제하며, 요청하면 바로 지웁니다.</li>
+    </ul>
+    <label><input type="checkbox" id="consent"> 동의합니다</label>
+  </fieldset>
+  <fieldset><legend>기록</legend>
+    <label>참가자 번호 <input id="pid" placeholder="P01" size="4"></label>
+    <label>안경 <select id="glasses"><option>착용</option><option>미착용</option></select></label>
+    <label>조명 <select id="light"><option>밝음</option><option>어두움</option><option>역광</option><option>밤</option></select></label>
+    <label>웹캠 <select id="cam"><option>노트북내장</option><option>모니터위</option></select></label>
+    <label>장소 <select id="place"><option>책상</option><option>카페·도서관</option></select></label>
+    <label>필기 <select id="writing"><option>종이</option><option>태블릿</option></select></label>
+    <label>특이사항 <input id="memo"></label>
+  </fieldset>
+  <fieldset><legend>AI 서버</legend>
+    <label>주소 <input id="url" value="ws://localhost:8000/ws/focus" size="30"></label>
+    <label>토큰 <input id="token" placeholder="make_token.py 출력 (비우면 파일로만 저장)" size="44"></label>
+  </fieldset>
+  <button id="startScripted">연출 수집 시작 (약 20분)</button>
+  <button id="startNatural">자연 수집 시작</button>
+  <p id="recover" hidden><button id="recoverBtn">저장 안 한 이전 기록 내려받기</button></p>
+</section>
+
+<section id="run" hidden>
+  <p id="server">서버: 연결 안 함</p>
+  <div id="reaction" hidden><b id="reactionText"></b> <button id="fp">오탐이에요</button> <button id="ok">맞아요</button></div>
+  <video id="video" autoplay muted playsinline></video>
+  <div id="step">준비 중…</div>
+  <div id="guide"></div>
+  <div id="scripted" hidden><button id="next">시작</button> <button id="redo">이 단계 다시</button></div>
+  <div id="natural" hidden>
+    <button data-quick="DROWSY">방금 졸았어요</button>
+    <button data-quick="AWAY">잠깐 자리 비워요</button>
+    <button data-quick="RETURNED">돌아왔어요</button>
+    <div id="kss" hidden>
+      <p><b>지금 얼마나 졸려요?</b> (1 매우 또렷 · 7 졸림 · 9 잠과 싸우는 중)</p>
+      <div id="kssButtons"></div>
+    </div>
+  </div>
+  <p><button id="stop">끝내고 파일 저장</button> <span id="count"></span></p>
+  <pre id="live"></pre>
+</section>
+<script type="module" src="app.js"></script>
