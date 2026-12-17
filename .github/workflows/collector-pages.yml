@@ -1,0 +1,38 @@
+# 수집 도구(tools/collector)를 GitHub Pages로 올린다.
+# 팀원은 https://jjakgong-onebyte.github.io/jjakgong_ai/ 를 크롬으로 열고 토큰을 비운 채 수집하면 된다 (파일로만 저장).
+# 처음 한 번: 레포 Settings → Pages → Source를 "GitHub Actions"로 바꾼다.
+name: collector-pages
+
+on:
+  push:
+    branches: [develop]
+    paths: ["tools/collector/**", ".github/workflows/collector-pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # 페이지에 필요한 파일만 올린다 (make_token.py 등은 제외)
+      - run: |
+          mkdir _site
+          cp tools/collector/index.html tools/collector/app.js tools/collector/features.js _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

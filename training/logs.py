@@ -1,4 +1,4 @@
-"""AI 서버가 남긴 특징값 로그(JSONL) 읽기."""
+"""AI 서버가 남긴 특징값 로그(JSONL) 읽기. 수집 도구가 브라우저에서 저장한 파일은 client_log.py."""
 import json
 import re
 from dataclasses import dataclass, field
@@ -20,11 +20,13 @@ class SessionLog:
     calibrations: list[tuple[datetime, Calibration]] = field(default_factory=list)
     events: list[dict] = field(default_factory=list)     # kind=label: 반응과 버튼 결과
     markers: list[dict] = field(default_factory=list)    # kind=marker: pause/end, 수집 라벨 표시
+    participant_key: str | None = None                   # 수집 도구 파일은 참가자 번호(P01)
+    meta: dict = field(default_factory=dict)             # 수집 도구 파일의 환경 정보(안경·조명 등)
 
     @property
     def participant(self) -> str:
         """평가를 사람 단위로 나눌 때 쓰는 키."""
-        return f"U{self.user_id}"
+        return self.participant_key or f"U{self.user_id}"
 
     def calibration_at(self, at: datetime) -> Calibration | None:
         """그 시각에 쓰이던 기준값 (세션 중 다시 측정하면 바뀜)."""

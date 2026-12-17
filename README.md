@@ -102,11 +102,24 @@ Spring과 붙여 볼 때는 트래킹 ON으로 학습을 시작하고 1~2분 지
 {"type": "collect.marker", "data": {"kind": "quick_label", "label": "DROWSY"}}
 ```
 
+### 수집 방법 두 가지
+
+| | 서버와 함께 | 브라우저만 (팀원 대부분) |
+|---|---|---|
+| 여는 곳 | `localhost:5500` (tools/collector/README.md) | https://jjakgong-onebyte.github.io/jjakgong_ai/ |
+| 토큰 | `make_token.py`로 발급해 입력 | **비워 둠** → 파일로만 저장 |
+| 남는 것 | 서버 로그 + 브라우저 파일 | 브라우저 파일(`P01_연출_날짜_조명.jsonl`) |
+| 올릴 곳 | 팀 드라이브 | 팀 드라이브 |
+
+브라우저 파일은 `training/client_log.py`가 읽는다. 기준값은 파일 속 캘리브레이션 구간으로 서버와 같은 방식으로 다시 계산한다.
+수집 페이지는 `tools/collector`가 develop에 바뀔 때마다 GitHub Pages로 자동 배포된다 (`.github/workflows/collector-pages.yml`).
+
 ## 학습·평가 (`training/`)
 
 ```bash
 pip install -r requirements-train.txt
-python -m training.build_dataset --logs data/raw --out data/dataset.csv
+# 서버 로그는 data/raw, 브라우저 파일은 data/client 에 둔다 (같은 수집이 양쪽에 있으면 브라우저 파일은 건너뜀)
+python -m training.build_dataset --logs data/raw --client-logs data/client --out data/dataset.csv
 python -m training.evaluate --dataset data/dataset.csv --target DROWSY
 python -m training.evaluate --dataset data/dataset.csv --target DROWSY --hold 6   # 30초 지속해야 반응 (NORMAL)
 ```
