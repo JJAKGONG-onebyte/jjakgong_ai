@@ -4,7 +4,7 @@
 캐릭터 반응을 보내고, 끝난 이벤트를 메인 서버(Spring)에 기록한다.
 
 - 명세: 노션 `집중 감지 WebSocket (브라우저 ↔ AI 서버)`, `집중 이벤트 기록 (내부 API)`
-- 현재 판정: **규칙 기반** (`modelVersion`: `away-gaze-rule-v0.1`, `drowsy-rule-v0.2`). 모델 A·B는 데이터를 모은 뒤 교체한다.
+- 현재 판정: **규칙 기반** (`modelVersion`: `away-gaze-rule-v0.1`, `drowsy-rule-v0.3`). 모델 A·B는 데이터를 모은 뒤 교체한다.
 - 협업 규칙(담당 파일, 브랜치, 커밋, PR, 리뷰)은 [CONTRIBUTING.md](CONTRIBUTING.md) 참고
 
 ```

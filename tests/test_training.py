@@ -128,3 +128,54 @@ def test_모델은_사람_단위로_나눠_평가한다(logs):
     pred = evaluate.model_predictions(rows, names, 0.5)
     m = evaluate.metrics(rows, pred, 5)
     assert m["recall"] > 0.5 and m["false_alerts_per_hour"] <= 1
+
+
+# ===== 수집 도구(tools/collector) 표시 =====
+
+def collector_log(markers, seconds=900):
+    from training.logs import SessionLog
+    from pathlib import Path
+    from app.detection.base import Frame
+    log = SessionLog(Path("session-1-user-1-000000.jsonl"), 1, 1)
+    log.frames = [Frame(T0 + i * S, face()) for i in range(seconds)]
+    iso = lambda t: t.isoformat(timespec="milliseconds")
+    log.markers = [dict(m, at=iso(m["at"])) for m in markers]
+    return log
+
+
+def test_이_단계_다시로_중단한_구간은_버린다():
+    log = collector_log([
+        {"name": "segment_start", "at": T0 + 10 * S, "label": "GAZE_OFF"},
+        {"name": "segment_end", "at": T0 + 30 * S, "label": "GAZE_OFF", "value": "ABORT"},
+        {"name": "segment_start", "at": T0 + 40 * S, "label": "GAZE_OFF"},
+        {"name": "segment_end", "at": T0 + 100 * S, "label": "GAZE_OFF"},
+    ])
+    found = intervals(log)
+    assert label_at(found, T0 + 20 * S) is None
+    assert label_at(found, T0 + 50 * S).label == "GAZE_OFF"
+
+
+def test_캘리브레이션_구간은_집중으로_본다():
+    log = collector_log([
+        {"name": "segment_start", "at": T0, "label": "CALIBRATION_MATERIAL"},
+        {"name": "segment_end", "at": T0 + 5 * S, "label": "CALIBRATION_MATERIAL"},
+    ])
+    assert label_at(intervals(log), T0 + 2 * S).label == "FOCUSED_MATERIAL"
+
+
+def test_자리_비워요부터_돌아왔어요까지가_AWAY():
+    log = collector_log([
+        {"name": "quick_label", "at": T0 + 100 * S, "label": "AWAY"},
+        {"name": "quick_label", "at": T0 + 400 * S, "label": "RETURNED"},
+    ])
+    found = intervals(log)
+    assert label_at(found, T0 + 90 * S) is None             # 누르기 전은 자리 이탈 아님
+    assert label_at(found, T0 + 250 * S).label == "AWAY"
+    assert label_at(found, T0 + 410 * S) is None
+    assert all(iv.label != "RETURNED" for iv in found)
+
+
+def test_돌아왔어요를_안_누르면_기록_끝까지_최대_30분():
+    log = collector_log([{"name": "quick_label", "at": T0 + 100 * S, "label": "AWAY"}], seconds=600)
+    away, = [iv for iv in intervals(log) if iv.label == "AWAY"]
+    assert away.end == T0 + 599 * S
