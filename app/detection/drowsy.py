@@ -31,6 +31,15 @@ YAWN_MIN_SECONDS = 2.0          # 이 이상 이어져야 하품 (말하기·웃
 NOD_DROP_DEGREES = 12           # 1초 안에 고개가 이만큼 떨어지면 끄덕임 후보
 NOD_DROP_SECONDS = 1.0
 NOD_RECOVER_SECONDS = 3.0       # 이 안에 떨어진 만큼의 절반 이상 다시 올라와야 끄덕임
+NOD_BELOW_POSE = 8              # 시작 자세(가까운 기준 자세)보다 이만큼 더 내려가야 끄덕임 (제자리 고개 흔들림 제외)
+NOD_MAX_YAW_CHANGE = 10         # 떨어지는 동안 고개가 좌우로 이보다 많이 돌면 끄덕임 아님 (머리 넘기기·둘러보기)
+NOD_START_MARGIN = 10           # 가장 든 기준 자세보다 이만큼 넘게 위에서 시작한 하강은 끄덕임 아님 (위를 봤다 돌아오는 동작)
+
+# 고개가 기준 자세 범위를 이만큼 벗어나면 눈 값을 믿지 않음 (젖히거나 돌리면 눈꺼풀이 감긴 것처럼 보임)
+EYE_VALID_PITCH_MARGIN = 25
+EYE_VALID_YAW = 25
+# 화면·자료 자세의 고개 각도가 이보다 가까우면 둘 중 어느 쪽인지 고개로 구분할 수 없으니, 눈 기준값은 두 자세의 평균을 쓴다
+POSE_SEPARATION_DEGREES = 15
 
 # 신호 1회당 가산점
 LONG_CLOSURE_WEIGHT = 0.15
@@ -52,7 +61,7 @@ class DrowsyFeatures:
 
 class DrowsyJudge:
     EVENT_TYPES = (DROWSY,)
-    MODEL_VERSION = "drowsy-rule-v0.2"   # 모델 B로 바꾸면 버전도 바꾼다
+    MODEL_VERSION = "drowsy-rule-v0.3"   # 모델 B로 바꾸면 버전도 바꾼다
 
     def __init__(self):
         self._was_prone = False
@@ -107,12 +116,37 @@ class DrowsyJudge:
 
 # ===== 신호 계산 =====
 
+def _pitch_range(ctx: FrameContext) -> tuple[float, float]:
+    """기준 자세(화면·자료)들의 고개 상하 각도 범위."""
+    cal = ctx.calibration
+    pitches = [cal.screen.headPitch] + ([cal.material.headPitch] if cal.material else [])
+    return min(pitches), max(pitches)
+
+
+def _eye_reliable(ctx: FrameContext, f: dict) -> bool:
+    """고개가 기준 자세 근처일 때만 눈 값을 믿는다."""
+    pitch, yaw = f.get("headPitch"), f.get("headYaw")
+    if pitch is None or yaw is None:
+        return False
+    low, high = _pitch_range(ctx)
+    if not low - EYE_VALID_PITCH_MARGIN <= pitch <= high + EYE_VALID_PITCH_MARGIN:
+        return False
+    return abs(yaw - ctx.view_for(f).headYaw) <= EYE_VALID_YAW
+
+
+def _eye_base(ctx: FrameContext, f: dict) -> float:
+    cal = ctx.calibration
+    if cal.material is not None and abs(cal.screen.headPitch - cal.material.headPitch) < POSE_SEPARATION_DEGREES:
+        return (cal.screen.eye_openness + cal.material.eye_openness) / 2
+    return ctx.view_for(f).eye_openness
+
+
 def _eye_closed(ctx: FrameContext, f: dict) -> bool | None:
-    """기준 자세 대비 눈이 감겼는지. 값이 없으면 None."""
+    """기준 자세 대비 눈이 감겼는지. 값이 없거나 믿을 수 없는 자세면 None."""
     left, right = f.get("leftEyeOpenness"), f.get("rightEyeOpenness")
-    if left is None or right is None:
+    if left is None or right is None or not _eye_reliable(ctx, f):
         return None
-    base = ctx.view_for(f).eye_openness
+    base = _eye_base(ctx, f)
     return base > 0 and ((left + right) / 2) / base < EYE_CLOSED_RATIO
 
 
@@ -163,18 +197,23 @@ def _count_yawns(ctx: FrameContext, window: Sequence[Frame]) -> int:
 
 def _count_nods(ctx: FrameContext, window: Sequence[Frame]) -> int:
     """빠르게 떨어지면서 눈이 감기고, 곧 다시 올라오는 고개 움직임.
-    필기하려고 숙일 때는 눈을 뜨고 있어서 세지 않는다."""
+    필기하려고 숙일 때는 눈을 뜨고 있어서, 위를 보다가 내려오는 건 평소 자세보다 높은 데서 시작해서 세지 않는다."""
     frames = [fr for fr in window if fr.features.get("headPitch") is not None]
+    ceiling = _pitch_range(ctx)[1] + NOD_START_MARGIN
     count, i = 0, 0
     while i < len(frames):
         start = frames[i]
         p0 = start.features["headPitch"]
+        floor = ctx.view_for(start.features).headPitch - NOD_BELOW_POSE
         nod_end = None
         for j in range(i + 1, len(frames)):
             if seconds_between(start.at, frames[j].at) > NOD_DROP_SECONDS:
                 break
             bottom = frames[j].features["headPitch"]
-            if p0 - bottom < NOD_DROP_DEGREES:
+            if p0 > ceiling or p0 - bottom < NOD_DROP_DEGREES or bottom > floor:
+                continue
+            yaws = [fr.features.get("headYaw") or 0.0 for fr in frames[i:j + 1]]
+            if max(yaws) - min(yaws) > NOD_MAX_YAW_CHANGE:
                 continue
             eyes_closed = any(_eye_closed(ctx, fr.features) is True for fr in frames[i:j + 1])
             if not eyes_closed:

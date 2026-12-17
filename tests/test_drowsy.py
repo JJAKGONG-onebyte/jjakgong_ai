@@ -177,4 +177,47 @@ def test_신호가_겹치면_점수가_올라간다():
 def test_특징값은_모델_입력으로_쓸_수_있게_dict로_꺼낸다():
     f = feats(frames(T0, 31, long_blinks))
     assert set(f.to_dict()) == {"perclos", "long_closures", "yawns", "nods"}
-    assert DrowsyJudge.MODEL_VERSION == "drowsy-rule-v0.2"
+    assert DrowsyJudge.MODEL_VERSION == "drowsy-rule-v0.3"
+
+
+# ===== v0.3: 실제 첫 수집(P01)에서 나온 오탐 방지 =====
+
+def test_고개를_크게_젖히면_눈_값을_믿지_않는다():
+    """물 마시기·기지개처럼 고개를 젖히면 눈꺼풀이 감긴 것처럼 찍히지만 감김으로 세지 않는다."""
+    f = feats(frames(T0, 31, lambda i: face(pitch=30, eye=0.05) if i % 10 < 4 else face()))
+    assert f.long_closures == 0
+    assert f.perclos == 0
+
+
+def test_고개를_옆으로_돌리면서_떨어지는_건_끄덕임이_아니다():
+    """머리 넘기기·둘러보기: 눈이 감기고 고개가 내려가도 좌우로 크게 돌면 끄덕임 아님."""
+    def swing(i):
+        phase = i % 50
+        if 20 <= phase < 23:
+            return face(pitch=-6.2 - 5 * (phase - 19), yaw=1.8 + 8 * (phase - 19), eye=0.05)
+        if 23 <= phase < 28:
+            return face(pitch=-21.2, yaw=25, eye=0.05)
+        return face()
+    assert feats(frames(T0, 31, swing)).nods == 0
+
+
+def test_위를_봤다가_돌아오는_건_끄덕임이_아니다():
+    def look_up(i):
+        phase = i % 50
+        if 10 <= phase < 20:
+            return face(pitch=20, eye=0.05)
+        if 20 <= phase < 23:
+            return face(pitch=20 - 10 * (phase - 19), eye=0.05)
+        return face()
+    assert feats(frames(T0, 31, look_up)).nods == 0
+
+
+def test_화면과_자료_자세가_가까우면_눈_기준값은_평균():
+    from app.detection.calibration import Calibration
+    from app.detection.drowsy import _eye_base
+    from tests.helpers import MATERIAL, SCREEN
+    near = Calibration(SCREEN, MATERIAL.__class__(**{**MATERIAL.__dict__, "headPitch": -12.0}))
+    ctx = FrameContext(T0, face(), (), near, SENSITIVITY["NORMAL"])
+    assert abs(_eye_base(ctx, face()) - (SCREEN.eye_openness + near.material.eye_openness) / 2) < 1e-9
+    far = FrameContext(T0, face(), (), CAL, SENSITIVITY["NORMAL"])
+    assert _eye_base(far, face()) == SCREEN.eye_openness
