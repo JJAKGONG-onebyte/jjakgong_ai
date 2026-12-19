@@ -4,8 +4,9 @@
 detector.py는 AwayGazeResult만 보고 지속 시간·반응을 처리한다.
 """
 from dataclasses import dataclass
+from statistics import median
 
-from app.detection.base import AWAY, GAZE_OFF, FrameContext
+from app.detection.base import AWAY, GAZE_OFF, FrameContext, seconds_between
 from app.detection.thresholds import Sensitivity
 
 # ===== 기준값 (초안) =====
@@ -20,6 +21,8 @@ GAZE_IRIS_X = 0.8                       # 홍채 좌우 위치
 PRONE_LOOKBACK_SECONDS = 5              # 얼굴이 사라지기 직전 이 구간의 고개 각도를 본다
 PRONE_PITCH_BELOW_DOWN_VIEW = 10        # 아래 보는 기준 자세보다 이만큼 더 숙였으면 엎드림
 PRONE_PITCH_DROP = 15                   # 구간 동안 이만큼 숙여지다 사라졌으면 엎드림
+PRONE_DROP_BELOW_SCREEN = 10            # '숙여지다 사라짐'은 마지막 자세도 화면 기준보다 이만큼 낮아야 인정
+FACE_RETURN_SECONDS = 1.0               # 사라진 뒤 얼굴이 이 시간 이상 계속 보여야 '돌아옴'. 더 짧은 검출은 무시
 
 
 @dataclass(frozen=True)
@@ -36,21 +39,32 @@ class AwayGazeJudge:
     def __init__(self):
         self._face_lost = False
         self._prone = False
+        self._seen_since = None   # 사라진 뒤 얼굴이 다시 보이기 시작한 시각
 
     def hold_seconds(self, event_type: str, sensitivity: Sensitivity) -> float:
         return AWAY_HOLD_SECONDS if event_type == AWAY else sensitivity.hold_seconds
 
     def reset(self) -> None:
         self._face_lost = self._prone = False
+        self._seen_since = None
 
     def evaluate(self, ctx: FrameContext) -> AwayGazeResult:
         if not ctx.face:
+            self._seen_since = None
             if not self._face_lost:          # 얼굴이 막 사라진 순간에 한 번 판단
                 self._face_lost = True
                 self._prone = self._judge_prone(ctx)
             return AwayGazeResult(away=not self._prone, gaze_off=False, prone=self._prone)
 
+        if self._face_lost:
+            # 엎드렸을 때 얼굴이 0.2초씩 잡혔다 사라지기를 반복해도 판단을 유지한다.
+            # 일정 시간 계속 보여야 진짜 돌아온 것으로 보고 상태를 푼다.
+            if self._seen_since is None:
+                self._seen_since = ctx.now
+            if seconds_between(self._seen_since, ctx.now) < FACE_RETURN_SECONDS:
+                return AwayGazeResult(away=not self._prone, gaze_off=False, prone=self._prone)
         self._face_lost = self._prone = False
+        self._seen_since = None
         return AwayGazeResult(away=False, gaze_off=self._gaze_off(ctx), prone=False)
 
     def _gaze_off(self, ctx: FrameContext) -> bool:
@@ -76,5 +90,10 @@ class AwayGazeJudge:
             return False
         cal = ctx.calibration
         down_ref = cal.material.headPitch if cal.material else cal.screen.headPitch - 20
-        first, last = recent[0].features["headPitch"], recent[-1].features["headPitch"]
-        return last < down_ref - PRONE_PITCH_BELOW_DOWN_VIEW or (first - last) >= PRONE_PITCH_DROP
+        first = recent[0].features["headPitch"]
+        last = median(fr.features["headPitch"] for fr in recent[-3:])   # 프레임 하나가 튀어도 흔들리지 않게
+        if last < down_ref - PRONE_PITCH_BELOW_DOWN_VIEW:
+            return True
+        # 둘러보다 일어나 나가는 경우(고개 든 프레임이 섞임)를 엎드림으로 보지 않도록
+        # 마지막 자세도 화면 기준보다 확실히 낮을 때만 '숙여지다 사라짐'으로 본다
+        return (first - last) >= PRONE_PITCH_DROP and last < cal.screen.headPitch - PRONE_DROP_BELOW_SCREEN
