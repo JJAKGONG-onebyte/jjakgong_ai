@@ -56,9 +56,10 @@ class AwayGazeJudge:
                 self._prone = self._judge_prone(ctx)
             return AwayGazeResult(away=not self._prone, gaze_off=False, prone=self._prone)
 
-        if self._face_lost:
-            # 엎드렸을 때 얼굴이 0.2초씩 잡혔다 사라지기를 반복해도 판단을 유지한다.
+        if self._face_lost and self._prone:
+            # 엎드렸을 때 얼굴이 0.2초씩 잡혔다 사라지기를 반복해도 엎드림 판단을 유지한다.
             # 일정 시간 계속 보여야 진짜 돌아온 것으로 보고 상태를 푼다.
+            # (일반 자리 이탈의 짧은 깜빡임은 detector의 GAP_TOLERANCE_SECONDS가 흡수한다)
             if self._seen_since is None:
                 self._seen_since = ctx.now
             if seconds_between(self._seen_since, ctx.now) < FACE_RETURN_SECONDS:
