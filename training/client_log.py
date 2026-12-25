@@ -6,21 +6,36 @@ AI 서버 없이(토큰 없이) 수집한 사람은 이 파일만 남는다. 서
   {"type": "collect.marker", "kind": "segment_start", "label": ..., "value": ..., "ts": ms}
 기준값은 서버가 저장하지 않았으니 캘리브레이션 구간(CALIBRATION_SCREEN/MATERIAL) 프레임으로
 서버와 같은 방식(compute_view)으로 다시 계산한다.
+토큰 없이 수집하면 브라우저가 "자세 흔들림(UNSTABLE)" 실패를 알려 주지 못해 다시 측정하지 않은 채 수집이 이어진다.
+그런 파일도 버리지 않도록, 흔들림으로 실패하면 중앙값으로 기준값을 만든다 (평균보다 흔들림에 덜 민감).
 """
 import json
 import logging
 import re
 from datetime import datetime
 from pathlib import Path
+from statistics import median
 
 from app.detection.base import Frame
-from app.detection.calibration import Calibration, CalibrationFailed, compute_view
+from app.detection.calibration import VIEW_FIELDS, Calibration, CalibrationFailed, View, compute_view
 from app.timeutil import KST
 from training.logs import SessionLog
 
 log = logging.getLogger(__name__)
 CALIBRATION_PHASES = {"CALIBRATION_SCREEN": "SCREEN", "CALIBRATION_MATERIAL": "MATERIAL"}
 ABORT = "ABORT"
+
+
+def _robust_view(samples: list[dict]) -> View:
+    """서버 기준(compute_view)으로 계산하고, 자세 흔들림으로만 실패했으면 중앙값으로 만든다."""
+    try:
+        return compute_view(samples)
+    except CalibrationFailed as e:
+        if e.reason != "UNSTABLE":
+            raise
+        usable = [s for s in samples
+                  if s.get("facePresent") and all(s.get(k) is not None for k in VIEW_FIELDS)]
+        return View(**{k: round(median(s[k] for s in usable), 4) for k in VIEW_FIELDS})
 
 
 def _time(ms: int | float) -> datetime:
@@ -76,7 +91,7 @@ def load_client_log(path: Path) -> SessionLog:
                 if value == ABORT:
                     continue
                 try:
-                    view = compute_view([fr.features for fr in session.frames[start:]])
+                    view = _robust_view([fr.features for fr in session.frames[start:]])
                 except CalibrationFailed as e:
                     log.warning("%s: %s 기준값 계산 실패(%s), 건너뜀", path.name, phase, e.reason)
                     continue
