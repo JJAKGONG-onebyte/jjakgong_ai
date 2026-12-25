@@ -64,3 +64,13 @@ def test_브라우저_파일만으로_데이터셋을_만든다(tmp_path):
     write(tmp_path / "P07.jsonl", client_rows())
     sessions = load_sessions(None, tmp_path)
     assert [s.participant for s in sessions] == ["P07"]
+
+
+def test_캘리브레이션_자세가_흔들려도_중앙값으로_기준값을_만든다(tmp_path):
+    """토큰 없이 수집하면 브라우저가 흔들림 실패를 알려 주지 못하므로 파일을 버리지 않는다."""
+    rows = client_rows()
+    calibration = [r for r in rows if r.get("type") == "features"][:25]   # CALIBRATION_SCREEN 구간
+    for i, r in enumerate(calibration):
+        r["features"] = {**r["features"], "headYaw": 30.0 if i % 5 == 0 else -1.0}   # 가끔 크게 돌아봄
+    s = load_client_log(write(tmp_path / "P07.jsonl", rows))
+    assert s.calibrations[-1][1].screen.headYaw == -1.0
