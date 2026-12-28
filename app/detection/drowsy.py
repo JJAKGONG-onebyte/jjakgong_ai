@@ -20,7 +20,7 @@ from app.detection.thresholds import Sensitivity
 # ===== 기준값 (초안, 데이터를 모은 뒤 조정) =====
 PERCLOS_WINDOW_SECONDS = 10     # 눈 감김 비율을 보는 구간
 SIGNAL_WINDOW_SECONDS = 30      # 긴 감김·하품·끄덕임을 세는 구간
-EYE_CLOSED_RATIO = 0.5          # 기준값 대비 눈 뜬 정도가 이 비율 미만이면 감긴 것으로 봄
+EYE_CLOSED_RATIO = 0.4          # 기준값 대비 눈 뜬 정도가 이 비율 미만이면 감긴 것으로 봄 (0.5는 눈을 내려 읽을 때도 감김으로 셈, 자연 수집 기준)
 MIN_WINDOW_COVERAGE = 0.8       # 구간이 이만큼 차야 판단 (연결 직후 오판 방지)
 MIN_VALID_FRAME_RATIO = 0.5     # 눈 값이 있는 프레임이 이보다 적으면 판단 보류
 PRONE_SURE_SCORE = 0.5          # 엎드리기 직전 점수가 이 이상이면 '확실한 졸음' (NORMAL)
@@ -61,7 +61,7 @@ class DrowsyFeatures:
 
 class DrowsyJudge:
     EVENT_TYPES = (DROWSY,)
-    MODEL_VERSION = "drowsy-rule-v0.3"   # 모델 B로 바꾸면 버전도 바꾼다
+    MODEL_VERSION = "drowsy-rule-v0.4"   # 모델 B로 바꾸면 버전도 바꾼다
 
     def __init__(self):
         self._was_prone = False
