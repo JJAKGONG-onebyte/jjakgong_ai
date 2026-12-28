@@ -5,7 +5,7 @@ from app.detection.base import Frame, FrameContext
 from app.detection.detector import DROWSY, Detector, ReactionStarted
 from app.detection.drowsy import DrowsyJudge
 from app.detection.thresholds import SENSITIVITY
-from tests.helpers import CAL, T0, face, frames, no_face, run
+from tests.helpers import CAL, SCREEN, T0, face, frames, no_face, run
 
 S = timedelta(seconds=1)
 
@@ -177,7 +177,7 @@ def test_신호가_겹치면_점수가_올라간다():
 def test_특징값은_모델_입력으로_쓸_수_있게_dict로_꺼낸다():
     f = feats(frames(T0, 31, long_blinks))
     assert set(f.to_dict()) == {"perclos", "long_closures", "yawns", "nods"}
-    assert DrowsyJudge.MODEL_VERSION == "drowsy-rule-v0.3"
+    assert DrowsyJudge.MODEL_VERSION == "drowsy-rule-v0.4"
 
 
 # ===== v0.3: 실제 첫 수집(P01)에서 나온 오탐 방지 =====
@@ -221,3 +221,18 @@ def test_화면과_자료_자세가_가까우면_눈_기준값은_평균():
     assert abs(_eye_base(ctx, face()) - (SCREEN.eye_openness + near.material.eye_openness) / 2) < 1e-9
     far = FrameContext(T0, face(), (), CAL, SENSITIVITY["NORMAL"])
     assert _eye_base(far, face()) == SCREEN.eye_openness
+
+
+# ===== v0.4: 감김 기준 0.5 → 0.4 (P01 자연 수집 약 11시간) =====
+
+def test_눈을_내려_읽을_때_작아진_눈은_감김이_아니다():
+    """고개는 화면 쪽인데 눈만 내려 자료를 보면 눈이 기준의 45% 정도로 작아진다 (12/25·12/26 오탐)."""
+    reading = SCREEN.eye_openness * 0.45
+    f = feats(frames(T0, 31, lambda i: face(eye=reading)))
+    assert f.perclos == 0 and f.long_closures == 0
+
+
+def test_진짜로_감은_눈은_여전히_감김():
+    closed = SCREEN.eye_openness * 0.2
+    f = feats(frames(T0, 31, lambda i: face(eye=closed) if i % 25 < 10 else face()))
+    assert f.perclos > 0.3 and f.long_closures >= 5
