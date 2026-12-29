@@ -1,5 +1,5 @@
 """영상 → jsonl 변환 (영상 처리 부분은 가짜로 바꿔서 파일 구성만 확인)."""
-import numpy as np
+import math
 
 from training import video_to_jsonl as v
 from training.client_log import load_client_log
@@ -32,8 +32,8 @@ def test_RLDD_참가자를_또렷함·졸림_두_파일로_만든다(tmp_path, m
 
 def test_고개_각도는_수집_도구_계산과_같다():
     # 고개를 숙이면(앞 방향 벡터 y가 음수) pitch가 음수
-    a = np.radians(-20)
-    m = np.eye(4)
-    m[1][2], m[2][2] = np.sin(a), np.cos(a)
-    m[1][1], m[2][1] = np.cos(a), -np.sin(a)
+    a = math.radians(-20)
+    m = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    m[1][2], m[2][2] = math.sin(a), math.cos(a)
+    m[1][1], m[2][1] = math.cos(a), -math.sin(a)
     assert v.head_pose(m)["headPitch"] == -20.0
