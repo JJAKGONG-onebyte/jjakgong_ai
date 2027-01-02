@@ -4,6 +4,7 @@
 detector.py는 AwayGazeResult만 보고 지속 시간·반응을 처리한다.
 """
 from dataclasses import dataclass
+from datetime import timedelta
 from statistics import median
 
 from app.detection.base import AWAY, GAZE_OFF, FrameContext, seconds_between
@@ -24,12 +25,26 @@ PRONE_PITCH_DROP = 15                   # 구간 동안 이만큼 숙여지다 �
 PRONE_DROP_BELOW_SCREEN = 10            # '숙여지다 사라짐'은 마지막 자세도 화면 기준보다 이만큼 낮아야 인정
 FACE_RETURN_SECONDS = 1.0               # 사라진 뒤 얼굴이 이 시간 이상 계속 보여야 '돌아옴'. 더 짧은 검출은 무시
 
+# 측정 불안정(UNKNOWN) 초안: 마스크·손으로 얼굴 가림·역광처럼 값이 프레임마다 크게 튈 때 판정을 보류한다.
+# - 얼굴이 아예 사라지면 UNKNOWN이 아니라 위의 자리 이탈·엎드림 규칙을 따른다.
+# - '얼굴 검출이 깜빡임'은 근거로 쓰지 않는다. 노트북 웹캠에서는 책을 보려고 고개를 숙이거나 젖힐 때도
+#   정상적으로 깜빡이기 때문이다 (정상 작업 녹화에서 확인).
+# 정상 작업 녹화(연출 수집, 4분 40초)에서 연속 프레임 사이 변화의 최대는 yaw 26.5°, pitch 16.2°, roll 5.0°.
+# 기준값은 손으로 얼굴 가림(연출 9단계) 데이터로 확인해 조정한다.
+UNKNOWN_WINDOW_SECONDS = 2.0            # 이 구간의 프레임을 본다
+UNKNOWN_MIN_FRAMES = 6                  # 구간에 프레임이 이보다 적으면 판단하지 않는다
+UNKNOWN_JUMP_DEGREES = (30, 20, 15)     # 연속 프레임 사이 yaw, pitch, roll이 이만큼 뛰면 '튐'
+UNKNOWN_SIZE_JUMP_RATIO = 0.5           # faceSize가 직전 프레임보다 이 비율 넘게 변하면 '튐'
+UNKNOWN_JUMP_COUNT = 3                  # 구간 안에 '튐'이 이만큼 이상이면 불안정
+UNKNOWN_HOLD_SECONDS = 1.5              # 불안정이 멈춘 뒤에도 이 시간은 보류 (판정이 깜빡이지 않게)
+
 
 @dataclass(frozen=True)
 class AwayGazeResult:
     away: bool        # 자리 이탈 조건 성립
     gaze_off: bool    # 시선 이탈 조건 성립
     prone: bool       # 얼굴이 없지만 엎드림으로 판단 (자리 이탈 아님, 졸음 판정으로 넘김)
+    unknown: bool = False   # 얼굴은 있으나 측정이 불안정해 판정 보류 (away, gaze_off는 모두 False)
 
 
 class AwayGazeJudge:
@@ -40,6 +55,7 @@ class AwayGazeJudge:
         self._face_lost = False
         self._prone = False
         self._seen_since = None   # 사라진 뒤 얼굴이 다시 보이기 시작한 시각
+        self._unknown_until = None   # 이 시각까지 판정 보류
 
     def hold_seconds(self, event_type: str, sensitivity: Sensitivity) -> float:
         return AWAY_HOLD_SECONDS if event_type == AWAY else sensitivity.hold_seconds
@@ -47,6 +63,7 @@ class AwayGazeJudge:
     def reset(self) -> None:
         self._face_lost = self._prone = False
         self._seen_since = None
+        self._unknown_until = None
 
     def evaluate(self, ctx: FrameContext) -> AwayGazeResult:
         if not ctx.face:
@@ -66,7 +83,27 @@ class AwayGazeJudge:
                 return AwayGazeResult(away=not self._prone, gaze_off=False, prone=self._prone)
         self._face_lost = self._prone = False
         self._seen_since = None
+        if self._unstable(ctx):
+            return AwayGazeResult(away=False, gaze_off=False, prone=False, unknown=True)
         return AwayGazeResult(away=False, gaze_off=self._gaze_off(ctx), prone=False)
+
+    def _unstable(self, ctx: FrameContext) -> bool:
+        """최근 구간에서 고개 각도·얼굴 크기가 프레임마다 크게 튀면 불안정. 멈춘 뒤에도 잠깐 보류를 유지한다."""
+        recent = [fr for fr in ctx.recent(UNKNOWN_WINDOW_SECONDS) if fr.face]
+        if len(recent) >= UNKNOWN_MIN_FRAMES:
+            jumps = sum(self._jumped(a.features, b.features) for a, b in zip(recent, recent[1:]))
+            if jumps >= UNKNOWN_JUMP_COUNT:
+                self._unknown_until = ctx.now + timedelta(seconds=UNKNOWN_HOLD_SECONDS)
+        return self._unknown_until is not None and ctx.now < self._unknown_until
+
+    @staticmethod
+    def _jumped(a: dict, b: dict) -> bool:
+        for key, limit in zip(("headYaw", "headPitch", "headRoll"), UNKNOWN_JUMP_DEGREES):
+            x, y = a.get(key), b.get(key)
+            if x is not None and y is not None and abs(y - x) > limit:
+                return True
+        before, after = a.get("faceSize"), b.get("faceSize")
+        return before is not None and after is not None and before > 0 and abs(after - before) / before > UNKNOWN_SIZE_JUMP_RATIO
 
     def _gaze_off(self, ctx: FrameContext) -> bool:
         cal, f = ctx.calibration, ctx.features
