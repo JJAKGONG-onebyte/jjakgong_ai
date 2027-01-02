@@ -121,3 +121,10 @@ def test_사라지기_직전_프레임_하나가_튀어도_엎드림():
     history.append((T0 + 99.8 * S, face(pitch=6.7)))
     r = AwayGazeJudge().evaluate(ctx_of(history, no_face()))
     assert r.prone and not r.away
+
+def test_사라진_뒤_1초_미만으로_보이면_아직_엎드림():
+    d = Detector(CAL, "LOW")
+    t = lie_down(d, T0)
+    run(d, frames(t, 10, lambda i: no_face()))
+    run(d, frames(t + 10 * S, 0.6, lambda i: face()))
+    assert d.away_gaze._prone
